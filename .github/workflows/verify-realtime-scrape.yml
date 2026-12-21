@@ -1,0 +1,67 @@
+name: verify-realtime-scrape
+on:
+  push:
+    branches: [verify-realtime-scrape]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check HEAD~2 HEAD~1
+          gofmt -d pkg/prom/metrics.go pkg/prom/registry.go pkg/rt/subscriber.go pkg/rt/subscriber_test.go
+          git restore --source=HEAD~2 pkg/prom/metrics.go pkg/prom/registry.go pkg/rt/subscriber.go
+          if go test -v -count=1 -run '^TestScrapeDuringRealtimeResponse$' ./pkg/rt 2>&1 | tee /tmp/before; then exit 1; fi
+          grep -F -- '--- FAIL: TestScrapeDuringRealtimeResponse' /tmp/before
+          git restore pkg/prom/metrics.go pkg/prom/registry.go pkg/rt/subscriber.go
+          go test -race -count=100 -run '^TestScrapeDuringRealtimeResponse$' ./pkg/rt
+  project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          make test
+          go vet ./...
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+  all:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: all
+        shell: bash
+        run: |
+          go test ./...
+          go build ./...
